@@ -106,6 +106,7 @@ function reset() {
 
     const types = ["PIDP",   "PIDR",   "PIDY",
                    "PIQP",   "PIQR",   "PIQY",
+                   "PIDA",   "PIDN",   "PIDE",
                    "RATE_R", "RATE_P", "RATE_Y"]
     for (const type of types) {
         let ele = document.getElementById("type_" + type)
@@ -755,6 +756,9 @@ function redraw() {
 
     const PID = PID_log_messages[get_axis_index()]
 
+    // Units label depends on the selected axis (rate loops use deg/s, PSC PIDs use SI)
+    TimeInputs.layout.yaxis.title.text = PID.units
+
     // Time domain plots
     for (let i = 0; i < TimeInputs.data.length; i++) {
         TimeInputs.data[i].x = []
@@ -1116,9 +1120,8 @@ function redraw_step() {
 
             for (let k=start_index;k<end_index;k++) {
 
-                // Skip any window with low input amplitude
-                // 20 deg/s threshold
-                if (FFT_res.TarMax[k] < 20.0) {
+                // Skip any window with low input amplitude (threshold depends on axis units — see PID_log_messages)
+                if (FFT_res.TarMax[k] < PID.step_threshold) {
                     continue
                 }
 
@@ -1378,15 +1381,21 @@ async function load(log_file) {
     reset()
 
     // Reset log object                                  Copter          Plane
-    PID_log_messages = [ {id: ["PIDR"],      prefixes: [ "ATC_RAT_RLL_", "RLL_RATE_"]},
-                         {id: ["PIDP"],      prefixes: [ "ATC_RAT_PIT_", "PTCH_RATE_"]},
-                         {id: ["PIDY"],      prefixes: [ "ATC_RAT_YAW_", "YAW_RATE_"]},
-                         {id: ["PIQR"],      prefixes: [                 "Q_A_RAT_RLL_"]},
-                         {id: ["PIQP"],      prefixes: [                 "Q_A_RAT_PIT_"]},
-                         {id: ["PIQY"],      prefixes: [                 "Q_A_RAT_YAW_"]},
-                         {id: ["RATE", "R"], prefixes: [ "ATC_RAT_RLL_", "Q_A_RAT_RLL_"]},
-                         {id: ["RATE", "P"], prefixes: [ "ATC_RAT_PIT_", "Q_A_RAT_PIT_"]},
-                         {id: ["RATE", "Y"], prefixes: [ "ATC_RAT_YAW_", "Q_A_RAT_YAW_"]} ]
+    // scale_tar_act is applied to Tar/Act/Err at load (rate PIDs log in rad/s; PSC PIDs log in SI units).
+    // units labels the Time plot y-axis. step_threshold gates noisy FFT windows in redraw_step.
+    const rad2deg = 180.0 / Math.PI
+    PID_log_messages = [ {id: ["PIDR"],      prefixes: [ "ATC_RAT_RLL_", "RLL_RATE_"],   units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIDP"],      prefixes: [ "ATC_RAT_PIT_", "PTCH_RATE_"],  units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIDY"],      prefixes: [ "ATC_RAT_YAW_", "YAW_RATE_"],   units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIQR"],      prefixes: [                 "Q_A_RAT_RLL_"],units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIQP"],      prefixes: [                 "Q_A_RAT_PIT_"],units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIQY"],      prefixes: [                 "Q_A_RAT_YAW_"],units: "deg / s", scale_tar_act: rad2deg, step_threshold: 20},
+                         {id: ["PIDA"],      prefixes: [ "PSC_D_ACC_",   "PSC_ACCZ_"],   units: "m / s²",  scale_tar_act: 1,       step_threshold: 2},
+                         {id: ["PIDN"],      prefixes: [ "PSC_NE_VEL_",  "PSC_VELXY_"],  units: "m / s",   scale_tar_act: 1,       step_threshold: 1},
+                         {id: ["PIDE"],      prefixes: [ "PSC_NE_VEL_",  "PSC_VELXY_"],  units: "m / s",   scale_tar_act: 1,       step_threshold: 1},
+                         {id: ["RATE", "R"], prefixes: [ "ATC_RAT_RLL_", "Q_A_RAT_RLL_"],units: "deg / s",                         step_threshold: 20},
+                         {id: ["RATE", "P"], prefixes: [ "ATC_RAT_PIT_", "Q_A_RAT_PIT_"],units: "deg / s",                         step_threshold: 20},
+                         {id: ["RATE", "Y"], prefixes: [ "ATC_RAT_YAW_", "Q_A_RAT_YAW_"],units: "deg / s",                         step_threshold: 20} ]
 
     // Set flags for no data
     PID_log_messages.have_data = false
@@ -1499,13 +1508,13 @@ async function load(log_file) {
                                                                      Out: Array.from(log_msg[axis_prefix + "Out"].slice(batch.batch_start, batch.batch_end))})
 
                 } else {
-                    // Convert radians to degress
-                    const rad2deg = 180.0 / Math.PI
+                    // Rate PIDs log in rad/s and need rad→deg scaling; position-controller PIDs (PIDA/N/E) log in SI and pass through
+                    const scale = PID_log_messages[i].scale_tar_act
                     PID_log_messages[i].sets[batch.param_set].push({ time: time.slice(batch.batch_start, batch.batch_end),
                                                                      sample_rate: batch.sample_rate,
-                                                                     Tar: array_scale(Array.from(log_msg.Tar.slice(batch.batch_start, batch.batch_end)), rad2deg),
-                                                                     Act: array_scale(Array.from(log_msg.Act.slice(batch.batch_start, batch.batch_end)), rad2deg),
-                                                                     Err: array_scale(Array.from(log_msg.Err.slice(batch.batch_start, batch.batch_end)), rad2deg),
+                                                                     Tar: array_scale(Array.from(log_msg.Tar.slice(batch.batch_start, batch.batch_end)), scale),
+                                                                     Act: array_scale(Array.from(log_msg.Act.slice(batch.batch_start, batch.batch_end)), scale),
+                                                                     Err: array_scale(Array.from(log_msg.Err.slice(batch.batch_start, batch.batch_end)), scale),
                                                                      P:   Array.from(log_msg.P.slice(batch.batch_start, batch.batch_end)),
                                                                      I:   Array.from(log_msg.I.slice(batch.batch_start, batch.batch_end)),
                                                                      D:   Array.from(log_msg.D.slice(batch.batch_start, batch.batch_end)),
