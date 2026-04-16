@@ -169,8 +169,8 @@ function setup_plots() {
     const time_scale_label = "Time (s)"
 
     // Setup flight data plot
-    const flight_data_plot = ["Roll", "Pitch", "Throttle", "Altitude"]
-    const flight_data_unit = ["deg",  "deg",   "",         "m"]
+    const flight_data_plot = ["Roll", "Pitch", "Yaw", "Throttle", "Altitude"]
+    const flight_data_unit = ["deg",  "deg",   "deg", "",         "m"]
     flight_data.data = []
     for (let i=0;i<flight_data_plot.length;i++) {
         let axi = "y"
@@ -186,7 +186,7 @@ function setup_plots() {
 
     flight_data.layout = {
         xaxis: { title: {text: time_scale_label },
-                 domain: [0.07, 0.93],
+                 domain: [0.13, 0.93],
                  type: "linear", 
                  zeroline: false, 
                  showline: true, 
@@ -196,13 +196,13 @@ function setup_plots() {
         margin: { b: 50, l: 50, r: 50, t: 20 },
     }
 
-    const flight_data_axis_pos = [0, 0.06, 0.94, 1]
+    const flight_data_axis_pos = [0, 0.06, 0.12, 0.94, 1]
     for (let i=0;i<flight_data_plot.length;i++) {
         let axi = "yaxis"
         if (i > 0) {
             axi += (i+1)
         }
-        const side = i < 2 ? "left" : "right"
+        const side = i < 3 ? "left" : "right"
         flight_data.layout[axi] = {title: { text: flight_data_plot[i] },
                                             zeroline: false,
                                             showline: true,
@@ -1541,17 +1541,20 @@ async function load(log_file) {
 
         flight_data.data[1].x = ATT_time
         flight_data.data[1].y = log.get("ATT", "Pitch")
+
+        flight_data.data[2].x = ATT_time
+        flight_data.data[2].y = log.get("ATT", "Yaw")
     }
 
 
     if ("RATE" in log.messageTypes) {
-        flight_data.data[2].x = TimeUS_to_seconds(log.get("RATE", "TimeUS"))
-        flight_data.data[2].y = log.get("RATE", "AOut")
+        flight_data.data[3].x = TimeUS_to_seconds(log.get("RATE", "TimeUS"))
+        flight_data.data[3].y = log.get("RATE", "AOut")
     }
 
     if ("POS" in log.messageTypes) {
-        flight_data.data[3].x = TimeUS_to_seconds(log.get("POS", "TimeUS"))
-        flight_data.data[3].y = log.get("POS", "RelHomeAlt")
+        flight_data.data[4].x = TimeUS_to_seconds(log.get("POS", "TimeUS"))
+        flight_data.data[4].y = log.get("POS", "RelHomeAlt")
     }
 
     Plotly.redraw("FlightData")
